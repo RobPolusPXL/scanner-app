@@ -5,6 +5,8 @@
 
   // Beringen: 3580 Beringen, 3581 Beverlo, 3582 Koersel, 3583 Paal
   const POSTCODES = ['3580', '3581', '3582', '3583', '3520']; // 3520 Zonhoven = testdata
+  // Plaatsnamen: een glansvlek maakt van 3580 soms 3550; staat er Beringen achter, dan is het goed
+  const PLACES = ['BERINGEN', 'BEVERLO', 'KOERSEL', 'PAAL', 'ZONHOVEN'];
   const MIN_SCORE = 0.72;   // daaronder: geen match
   const SURE_SCORE = 0.86;  // daaronder: tonen als twijfel (kandidaat aantikken)
   const GAP = 0.06;         // verschil met 2e beste straat om zeker te zijn
@@ -89,7 +91,7 @@
     }
     // postcode-regel ("3580 BERINGEN"): geen adres
     if (/^\d{4}$/.test(tokens[0] || '') && number === null) return null;
-    if (number !== null && number >= 1000) return null;
+    if (number !== null && number >= 1000) number = null; // onmogelijk huisnummer (bv. 101 gelezen als 1041): straat wel houden
     const cand = alpha.join('');
     if (cand.length < 4) return null;
     // staarten per woord, voor regels met extra tekst vóór de straat ("T.A.V. ... LAAKSTRAAT 3")
@@ -151,10 +153,15 @@
     return out.join(' ');
   }
 
+  // Postcodes met de plaatsnaam erachter: [{ code, ok }]; ok = Beringen-postcode of herkenbare plaatsnaam
   function findPostcodes(text) {
     const out = [];
     normalize(text).split(' ').forEach((t, i, arr) => {
-      if (/^[1-9]\d{3}$/.test(t) && arr[i + 1] && /^[A-Z]{3,}/.test(arr[i + 1])) out.push(t);
+      if (/^[1-9]\d{3}$/.test(t) && arr[i + 1] && /^[A-Z]{3,}/.test(arr[i + 1])) {
+        const place = arr[i + 1];
+        const placeOk = PLACES.some((p) => sim(place, p) >= 0.75);
+        out.push({ code: t, ok: POSTCODES.includes(t) || placeOk });
+      }
     });
     return out;
   }
@@ -212,7 +219,7 @@
       }
       const ranked = [...best.values()].sort((a, b) => b.score - a.score);
       const postcodes = findPostcodes(text);
-      const otherPostcode = postcodes.length && !postcodes.some((p) => POSTCODES.includes(p)) ? postcodes[0] : null;
+      const otherPostcode = postcodes.length && !postcodes.some((p) => p.ok) ? postcodes[0].code : null;
 
       if (!ranked.length || ranked[0].score < MIN_SCORE) return { status: 'none', otherPostcode };
 

@@ -36,6 +36,11 @@ const cases = [
   ['Koolmijnlaan 250\n3582 Koersel', 'sure', 'Res-020'],
   ['Laakstraat 12\n3560 Lummen', 'doubt', null],           // andere gemeente
   ['Buitenhof 65\n3520 Zonhoven', 'sure', 'Res-050'],         // testdata
+  ['Hekstraat 40\n3550 Beringen', 'sure', 'Res-034'],       // glans: 3580 gelezen als 3550
+  ['Brulmolenstraat 74\n3593 Raal', 'sure', 'Res-036'],      // glans op postcode en plaats
+  ['Kamerstraat 1041\n3582 Koersel', 'sure', 'Res-034'],    // onmogelijk huisnummer, hele straat
+  ['Heerbaan 1045\n3580 Beringen', 'doubt', null],          // gesplitst + onmogelijk nummer
+  ['Laakstraat 4\n3550 Heusden-Zolder', 'doubt', null],      // echte andere gemeente
   ['Factuur nr 123456\nBetalen voor 12/12', 'none', null],
   ['Molenstraat 4', 'none-or-doubt', null],                 // bestaat niet
 ];

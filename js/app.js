@@ -113,16 +113,33 @@
     const f = Math.min(1.6, MAX_W / sw);
     canvas.width = Math.round(sw * f); canvas.height = Math.round(sh * f);
     ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
-    const img = ctx.getImageData(0, 0, canvas.width, canvas.height), d = img.data;
-    let min = 255, max = 0;
-    for (let i = 0; i < d.length; i += 4) {
-      const g = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) | 0;
-      d[i] = g; if (g < min) min = g; if (g > max) max = g;
-    }
-    const range = Math.max(1, max - min);
-    for (let i = 0; i < d.length; i += 4) { const g = ((d[i] - min) * 255 / range) | 0; d[i] = d[i + 1] = d[i + 2] = g; }
+    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    // achtergrondcorrectie: haalt glans van vensters, schaduw en ongelijk licht weg (zie js/preprocess.js)
+    Preprocess.flatten(img, { radius: 0.03 });
     ctx.putImageData(img, 0, 0);
     return canvas;
+  }
+
+  // Stemmen over beelden: een straat die "niet scherp" gelezen werd maar in een ander beeld
+  // van de laatste 3 s hetzelfde opleverde, is zeker. Een twijfel vlak na een zekere lezing van
+  // dezelfde straat wordt genegeerd, zodat het scherm niet flikkert.
+  const recent = [];
+  const VOTE_MS = 3000;
+  function stabilize(r) {
+    const now = Date.now();
+    while (recent.length && now - recent[0].t > VOTE_MS) recent.shift();
+    if (r.status === 'none') return r;
+    const key = r.street.key + '|' + r.number;
+    const single = r.status === 'doubt' && r.choices.length === 1 && r.choices[0].res.sure ? r.choices[0].res.entry : null;
+    const round = r.status === 'sure' ? r.entry.round : single ? single.round : null;
+    const prevSure = [...recent].reverse().find((x) => x.sure);
+    recent.push({ t: now, key, street: r.street.key, round, sure: r.status === 'sure' });
+    if (r.status !== 'doubt') return r;
+    if (single && r.reason === 'Straatnaam niet scherp gelezen' && recent.filter((x) => x.key === key && x.round === round).length >= 2) {
+      return { ...r, status: 'sure', entry: single };
+    }
+    if (prevSure && prevSure.street === r.street.key && now - prevSure.t < 1500) return { status: 'none' };
+    return r;
   }
 
   async function loop() {
@@ -133,7 +150,7 @@
       try {
         const { data } = await worker.recognize(frame);
         const ms = Math.round(performance.now() - t0);
-        const r = matcher.analyze(data.text || '');
+        const r = stabilize(matcher.analyze(data.text || ''));
         if (!listening) render(r);
         setStatus('Scannen… ' + ms + ' ms per beeld');
         if (!debugEl.hidden) debugEl.textContent = (data.text || '').trim() + '\n— ' + ms + ' ms · ' + r.status + (r.street ? ' · ' + r.street.display + ' ' + (r.number ?? '') + ' (' + r.score.toFixed(2) + ')' : '');
