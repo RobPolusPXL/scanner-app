@@ -31,12 +31,22 @@ import androidx.core.view.WindowInsetsCompat
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : ComponentActivity() {
     private val matcher by lazy { Matcher.fromJs(assets.open("straten.js").bufferedReader().readText()) }
     private val stabilizer = Stabilizer()
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
     private val worker = Executors.newSingleThreadExecutor()
+
+    // handschrift draait apart, zodat gedrukte post er niet op moet wachten
+    private val hwWorker = Executors.newSingleThreadExecutor()
+    private val hwBusy = AtomicBoolean(false)
+    private val hwStabilizer = Stabilizer(window = 4000, doubts = 2)
+    private val handwriting by lazy {
+        fun bytes(name: String) = assets.open(name).use { it.readBytes() }
+        Handwriting(bytes("det.onnx"), bytes("rec.onnx"), String(bytes("rec_classes.txt")), matcher)
+    }
 
     private fun <T : View> v(id: Int): T = findViewById(id)
     private lateinit var speech: Speech
@@ -49,10 +59,16 @@ class MainActivity : ComponentActivity() {
     private var lastGrid: IntArray? = null
     private var stillSince = 0L     // sinds wanneer de brief stil ligt
     private var countedStill = -1L  // voor welke brief er al geteld is
-    private var readMs = 0L
-    private var readText = ""
-    private var lastSure = 0L
-    private val sureTimes = ArrayList<Long>()
+    private var lastRead = 0L
+    internal val print = Meter("Gedrukt")
+    internal val hand = Meter("Handschrift")
+
+    internal class Meter(val name: String) {
+        var readMs = 0L
+        var text = ""
+        var sureAt = -10_000L // laatste zekere lezing: even voorrang op de andere lezer
+        val times = ArrayList<Long>()
+    }
 
     private val askCamera = registerForActivityResult(RequestPermission()) { ok ->
         if (ok) startCamera() else show(GREY, "Camera niet toegestaan", sub = "Sta de camera toe bij de app-instellingen")
@@ -88,7 +104,7 @@ class MainActivity : ComponentActivity() {
             else if (checkSelfPermission(RECORD_AUDIO) == PERMISSION_GRANTED) startSpeech()
             else askMic.launch(RECORD_AUDIO)
         }
-        v<View>(R.id.stats).setOnClickListener { sureTimes.clear(); lastSure = 0; stats() }
+        v<View>(R.id.stats).setOnClickListener { print.times.clear(); hand.times.clear(); stats() }
         idle()
         stats()
         if (checkSelfPermission(CAMERA) == PERMISSION_GRANTED) startCamera() else askCamera.launch(CAMERA)
@@ -111,7 +127,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() { super.onPause(); speech.stop() }
-    override fun onDestroy() { super.onDestroy(); worker.shutdown() }
+    override fun onDestroy() { super.onDestroy(); worker.shutdown(); hwWorker.shutdown() }
 
     // ---------- camera ----------
     private fun startCamera() {
@@ -142,6 +158,8 @@ class MainActivity : ComponentActivity() {
 
     private fun analyze(proxy: ImageProxy) {
         val t0 = SystemClock.elapsedRealtime()
+        if (hwBusy.get() && t0 - lastRead < 150) return proxy.close() // rekenkracht laten voor het handschrift
+        lastRead = t0
         val cut = try { Frame.cut(proxy) } finally { proxy.close() }
         if (lastGrid?.let { Frame.difference(it, cut.grid) > MOTION } != false) stillSince = t0
         lastGrid = cut.grid
@@ -155,34 +173,56 @@ class MainActivity : ComponentActivity() {
         val now = SystemClock.elapsedRealtime()
         val stable = stabilizer.add(match, now)
         runOnUiThread { if (!isDestroyed) onFrame(match, stable, lines, now - t0, still) }
+        // geen gedrukt adres gevonden en de brief ligt stil: probeer handschrift
+        if (match.status != Status.SURE && now - still >= 150 && !speech.active && hwBusy.compareAndSet(false, true)) {
+            val img = cut.upright()
+            hwWorker.execute { readHandwriting(img, still) }
+        }
     }
 
-    internal fun onFrame(raw: Match, m: Match?, lines: String, ms: Long, still: Long) {
-        readMs = ms
-        readText = lines
+    private fun readHandwriting(img: Gray, still: Long) {
+        try {
+            val t = SystemClock.elapsedRealtime()
+            val r = handwriting.read(img)
+            val now = SystemClock.elapsedRealtime()
+            val stable = hwStabilizer.add(r.match, now) ?: r.match.takeIf { r.strong }
+            runOnUiThread { if (!isDestroyed) onFrame(r.match, stable, r.text, now - t, still, hand) }
+        } catch (e: Exception) {
+            Log.e(TAG, "handschrift", e)
+            runOnUiThread { hand.text = "fout: ${e.message}"; stats() }
+        } finally {
+            hwBusy.set(false)
+        }
+    }
+
+    internal fun onFrame(raw: Match, m: Match?, lines: String, ms: Long, still: Long, src: Meter = print) {
+        src.readMs = ms
+        src.text = lines
         val now = SystemClock.elapsedRealtime()
         if (!speech.active) {
             if (raw.status != Status.NONE) lastHit = now
-            if (m != null) render(m, still, now)
+            if (raw.status == Status.SURE) src.sureAt = now
+            val other = if (src === print) hand else print
+            if (m != null && now - other.sureAt > 1500) render(m, still, now, src)
             else if (raw.status == Status.NONE && now - lastHit > HOLD_MS && shownKey.isNotEmpty()) idle()
         }
         stats()
     }
 
-    private fun render(m: Match, still: Long, now: Long) {
+    private fun render(m: Match, still: Long, now: Long, src: Meter) {
         if (pinned && m.status != Status.SURE) return
         val newLetter = m.status == Status.SURE && still != countedStill
         val key = "${m.status}|${m.key}|${m.entry?.round ?: m.reason}"
         if (key == shownKey && !newLetter) return
         if (newLetter) {
             countedStill = still
-            if (key != shownKey) { lastSure = now - still; sureTimes += lastSure }
+            if (key != shownKey) src.times += now - still
         }
         if (key == shownKey) return
         shownKey = key
         pinned = false
-        Log.i(TAG, "$key na ${now - still} ms, lezen $readMs ms")
-        display(m)
+        Log.i(TAG, "$key na ${now - still} ms, lezen ${src.readMs} ms (${src.name})")
+        display(m, if (src === hand) "handschrift" else "")
     }
 
     private fun display(m: Match, extra: String = "") {
@@ -239,9 +279,10 @@ class MainActivity : ComponentActivity() {
     private fun sec(ms: Long) = "%.2f s".format(java.util.Locale.forLanguageTag("nl-BE"), ms / 1000.0)
 
     private fun stats() {
-        val avg = if (sureTimes.isEmpty()) "nog geen brieven" else
-            "laatste ${sec(lastSure)} · gemiddeld ${sec(sureTimes.average().toLong())} over ${sureTimes.size}"
-        v<TextView>(R.id.stats).text = "Lezen: $readMs ms per beeld\nZeker na: $avg\n${readText.replace('\n', ' ').take(60)}"
+        fun line(x: Meter) = "${x.name}: lezen ${x.readMs} ms" + if (x.times.isEmpty()) "" else
+            " · zeker na ${sec(x.times.last())} · gem. ${sec(x.times.average().toLong())} (${x.times.size})"
+        val text = print.text.ifBlank { hand.text }.replace('\n', ' ').take(60)
+        v<TextView>(R.id.stats).text = "${line(print)}\n${line(hand)}\n$text"
     }
 
     companion object {

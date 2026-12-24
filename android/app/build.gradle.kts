@@ -11,8 +11,8 @@ android {
         applicationId = "be.robpolus.rondescanner"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1-test"
+        versionCode = 2
+        versionName = "0.2-test"
     }
 
     // Vaste testsleutel, zodat een nieuwe versie over de oude geïnstalleerd kan worden. Niet voor de Play Store.
@@ -34,6 +34,9 @@ android {
 
     // De straatlijst is dezelfde als die van de webapp: één bron
     sourceSets["main"].assets.srcDir("../../data")
+
+    androidResources.noCompress += "onnx"
+    packaging.jniLibs.useLegacyPackaging = true // kleinere download
 
     testOptions.unitTests.isIncludeAndroidResources = true
 
@@ -63,6 +66,8 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$camerax")
     implementation("androidx.camera:camera-view:$camerax")
     implementation("com.google.mlkit:text-recognition:16.0.1") // model zit in de app: werkt offline
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0") // voor handschrift
+    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.32.0") // zelfde code op de pc testen
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16")
 }
