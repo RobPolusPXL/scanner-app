@@ -41,15 +41,46 @@ class Handwriting(det: ByteArray, rec: ByteArray, classes: String, private val m
         for (line in order) {
             val r = readLine(crop(img, line))
             texts += r.text
-            val m = r.match
-            if (m.status == Status.SURE) return Reading(m, r.text, r.strong)
+            var m = r.match
+            if (m.status == Status.SURE) {
+                val startCut = line.left < EDGE || lines.any { it !== line && abs(it.cy - line.cy) < line.h / 2 && it.cx < line.left }
+                m = whole(m, startCut, line.right > img.w - EDGE)
+                if (m.status == Status.SURE) return Reading(m, r.text, r.strong && !startCut)
+            }
             if (m.status == Status.DOUBT && (best == null || m.score > best.score)) best = m
         }
         return Reading(best ?: Match(Status.NONE), texts.joinToString(" / "), false)
     }
 
+    /** Valt een stuk van de regel buiten beeld, dan kan "Heidestraat 23" ook Muizenheidestraat 230 zijn: niet groen maken. */
+    private fun whole(m: Match, startCut: Boolean, endCut: Boolean): Match {
+        val street = m.street!!; val own = m.entry!!
+        if (startCut) {
+            val longer = tails.getValue(street).flatMap { st ->
+                matcher.resolve(st, m.number).let { r -> (r.entry?.let(::listOf) ?: r.options).map { Choice(st, m.number, it) } }
+            }.filter { it.entry?.round != own.round }
+            if (longer.isNotEmpty()) return Match(Status.DOUBT, street, m.number, null, "Straat staat half in beeld",
+                (listOf(Choice(street, m.number, own)) + longer).take(5), m.score)
+        }
+        if (endCut && street.split) return Match(Status.DOUBT, street, m.number, null, "Huisnummer staat half in beeld",
+            (listOf(own) + street.entries).distinctBy { it.round }.map { Choice(street, m.number, it) }, m.score)
+        return m
+    }
+
+    private val Street.split get() = entries.count { it.ranges.isNotEmpty() } > 1
+
+    /** Per straat de langere straatnamen die erop eindigen; dubbele letters tellen als één (Heidevijversstraat, Vijverstraat). */
+    private val tails: Map<Street, List<Street>> by lazy {
+        fun key(st: Street) = Matcher.normalize(st.name).replace(" ", "").replace(Regex("(.)\\1"), "$1")
+        val keys = matcher.streets.associateWith(::key)
+        keys.mapValues { (st, k) -> keys.filter { it.key !== st && it.value.length > k.length && it.value.endsWith(k) }.keys.toList() }
+    }
+
     // ---------- regels zoeken ----------
-    class Line(val cx: Float, val cy: Float, val w: Float, val h: Float, val angle: Float)
+    class Line(val cx: Float, val cy: Float, val w: Float, val h: Float, val angle: Float) {
+        val left get() = cx - cos(angle) * w / 2
+        val right get() = cx + cos(angle) * w / 2
+    }
 
     fun findLines(img: Gray): List<Line> {
         val f = DET_SIDE / max(img.w, img.h).toFloat()
@@ -173,7 +204,7 @@ class Handwriting(det: ByteArray, rec: ByteArray, classes: String, private val m
         val rivals = hits.drop(1).filter {
             it.cost - top.cost < GAP && (res.entry == null || matcher.resolve(it.street, number).entry?.round != res.entry.round)
         }
-        val split = top.street.entries.count { it.ranges.isNotEmpty() } > 1
+        val split = top.street.split
         val score = 1 - top.cost / 4.0
         fun doubt(reason: String, choices: List<Choice>) = LineReading(Match(Status.DOUBT, top.street, number, null, reason, choices, score), text, false)
         fun options(h: Hit) = matcher.resolve(h.street, number).let { r -> (r.entry?.let(::listOf) ?: r.options).map { Choice(h.street, number, it) } }
@@ -184,7 +215,11 @@ class Handwriting(det: ByteArray, rec: ByteArray, classes: String, private val m
             top.cost > SURE_COST -> doubt("Handschrift niet zeker gelezen", options(top))
             split && !certain -> doubt("Huisnummer niet zeker gelezen",
                 (listOf(res.entry) + top.street.entries).distinctBy { it.round }.map { Choice(top.street, number, it) })
-            else -> LineReading(Match(Status.SURE, top.street, number, res.entry, score = score), text, !split && top.cost < STRONG_COST)
+            else -> LineReading(Match(Status.SURE, top.street, number, res.entry, score = score), text,
+                // zonder splitsing doet het huisnummer er niet toe, dan volstaat één duidelijk beeld
+                !split && top.cost < STRONG_COST && hits.drop(1).none {
+                    it.cost - top.cost < STRONG_GAP && matcher.resolve(it.street, number).entry?.round != res.entry.round
+                })
         }
     }
 
@@ -311,7 +346,9 @@ class Handwriting(det: ByteArray, rec: ByteArray, classes: String, private val m
     companion object {
         private const val H = 48
         private const val DET_SIDE = 640f
-        private const val STRONG_COST = 0.4f // één beeld volstaat
+        private const val STRONG_COST = 0.6f // één beeld volstaat
+        private const val STRONG_GAP = 0.6f // en geen straat met een andere ronde komt dichtbij
+        private const val EDGE = 4f // beeldpunten van de rand: regel loopt door buiten beeld
         private const val SURE_COST = 1.2f
         private const val DOUBT_COST = 1.8f
         private const val GAP = 0.3f

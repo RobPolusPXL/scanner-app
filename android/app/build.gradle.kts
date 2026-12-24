@@ -11,8 +11,8 @@ android {
         applicationId = "be.robpolus.rondescanner"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2-test"
+        versionCode = 3
+        versionName = "0.3-test"
     }
 
     // Vaste testsleutel, zodat een nieuwe versie over de oude geïnstalleerd kan worden. Niet voor de Play Store.

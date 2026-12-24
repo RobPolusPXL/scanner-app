@@ -32,6 +32,7 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 class MainActivity : ComponentActivity() {
     private val matcher by lazy { Matcher.fromJs(assets.open("straten.js").bufferedReader().readText()) }
@@ -42,7 +43,9 @@ class MainActivity : ComponentActivity() {
     // handschrift draait apart, zodat gedrukte post er niet op moet wachten
     private val hwWorker = Executors.newSingleThreadExecutor()
     private val hwBusy = AtomicBoolean(false)
-    private val hwStabilizer = Stabilizer(window = 4000, doubts = 2)
+    private class Shot(val cut: Frame.Cut, val still: Long)
+    private val nextShot = AtomicReference<Shot?>() // laatste stille beeld zonder gedrukt adres
+    private val hwStabilizer = Stabilizer(window = 4000, doubts = 2, byRound = true)
     private val handwriting by lazy {
         fun bytes(name: String) = assets.open(name).use { it.readBytes() }
         Handwriting(bytes("det.onnx"), bytes("rec.onnx"), String(bytes("rec_classes.txt")), matcher)
@@ -173,20 +176,26 @@ class MainActivity : ComponentActivity() {
         val now = SystemClock.elapsedRealtime()
         val stable = stabilizer.add(match, now)
         runOnUiThread { if (!isDestroyed) onFrame(match, stable, lines, now - t0, still) }
-        // geen gedrukt adres gevonden en de brief ligt stil: probeer handschrift
-        if (match.status != Status.SURE && now - still >= 150 && !speech.active && hwBusy.compareAndSet(false, true)) {
-            val img = cut.upright()
-            hwWorker.execute { readHandwriting(img, still) }
+        // geen gedrukt adres gevonden en het beeld beweegt niet: probeer handschrift
+        if (match.status == Status.SURE || still == t0 || speech.active) nextShot.set(null)
+        else {
+            nextShot.set(Shot(cut, still))
+            if (hwBusy.compareAndSet(false, true)) hwWorker.execute(::readHandwriting)
         }
     }
 
-    private fun readHandwriting(img: Gray, still: Long) {
+    private fun readHandwriting() {
         try {
-            val t = SystemClock.elapsedRealtime()
-            val r = handwriting.read(img)
-            val now = SystemClock.elapsedRealtime()
-            val stable = hwStabilizer.add(r.match, now) ?: r.match.takeIf { r.strong }
-            runOnUiThread { if (!isDestroyed) onFrame(r.match, stable, r.text, now - t, still, hand) }
+            while (true) {
+                val shot = nextShot.getAndSet(null) ?: break
+                val t = SystemClock.elapsedRealtime()
+                val r = handwriting.read(shot.cut.upright())
+                val now = SystemClock.elapsedRealtime()
+                val stable = hwStabilizer.add(r.match, now) ?: r.match.takeIf { r.strong }
+                runOnUiThread { if (!isDestroyed) onFrame(r.match, stable, r.text, now - t, shot.still, hand) }
+                // nog een beeld nodig: meteen het klaarliggende nemen in plaats van op de volgende gedrukte lezing te wachten
+                if (stable != null || r.match.status == Status.NONE) break
+            }
         } catch (e: Exception) {
             Log.e(TAG, "handschrift", e)
             runOnUiThread { hand.text = "fout: ${e.message}"; stats() }

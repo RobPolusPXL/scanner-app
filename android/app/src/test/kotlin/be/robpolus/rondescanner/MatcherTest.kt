@@ -46,4 +46,12 @@ class MatcherTest {
         repeat(2) { s.add(m.analyze("Heerbaan 320"), it * 80L) }
         repeat(5) { assertNull(s.add(m.analyze("Heerbaan"), 200 + it * 80L)) }
     }
+
+    @Test fun handschriftBevestigtOpRonde() {
+        fun two(a: String, b: String, byRound: Boolean) = Stabilizer(4000, 2, byRound).let { it.add(m.analyze(a), 0); it.add(m.analyze(b), 300) }?.entry?.round
+        assertEquals("Res-028", two("Laakstraat 12", "Laakstraat 17", true))
+        assertNull(two("Laakstraat 12", "Laakstraat 17", false))
+        assertEquals("Res-025", two("Heerbaan 320", "Heerbaan 326", true))
+        assertNull("andere ronde", two("Heerbaan 32", "Heerbaan 320", true))
+    }
 }
