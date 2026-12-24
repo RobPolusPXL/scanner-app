@@ -24,3 +24,5 @@ Versie 0.3 (24-12): sneller groen bij handschrift
 - een tweede beeld moet dezelfde straat en ronde geven, niet hetzelfde huisnummer
 - een regel die buiten beeld doorloopt wordt een keuze als er een langere straat op eindigt (Heidestraat / Muizenheidestraat)
 - 356 nieuwe kaartjes, elk scherp, onscherp, bewogen en half in beeld (1424 beelden): 718 groen na één beeld, 0 fout; 6 verkeerde lezingen (0.2: 9), die alleen groen worden als een tweede beeld dezelfde fout maakt
+
+Versie 0.4 (24-12): afkortingen O.L.(V.), Burg., Past. en P. (Pater) bij gedrukte post en handschrift

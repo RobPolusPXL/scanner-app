@@ -331,6 +331,7 @@ class Handwriting(det: ByteArray, rec: ByteArray, classes: String, private val m
             val out = linkedSetOf(n)
             for ((long, short) in ENDINGS) if (n.endsWith(long)) for (s in short) (n.removeSuffix(long) + s).let { if (it.length >= 5) out += it }
             for ((long, short) in STARTS) for (x in out.toList()) if (x.startsWith(long)) for (s in short) out += s + x.removePrefix(long)
+            for (a in Matcher.aliases(name)) { out += a; for ((long, short) in ENDINGS) if (a.endsWith(long)) for (s in short) (a.removeSuffix(long) + s).let { if (it.length >= 5) out += it } }
             return out
         }
 
@@ -339,7 +340,7 @@ class Handwriting(det: ByteArray, rec: ByteArray, classes: String, private val m
             private const val EXTRA = 2f
             private const val INF = 1e9f
             private val ENDINGS = listOf("STRAAT" to listOf("STR"), "STEENWEG" to listOf("STWG", "STW", "STEENW"), "LAAN" to listOf("LN"))
-            private val STARTS = listOf("SINT " to listOf("ST "), "BURGEMEESTER " to listOf("BURG ", "BURGEM "), "PASTOOR " to listOf("PAST "), "PATER " to listOf("P "))
+            private val STARTS = listOf("SINT " to listOf("ST "))
         }
     }
 

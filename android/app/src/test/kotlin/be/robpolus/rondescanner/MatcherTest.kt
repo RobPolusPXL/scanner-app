@@ -24,7 +24,7 @@ class MatcherTest {
     }
 
     @Test fun lijst() = assertEquals(569, m.streets.size)
-    @Test fun camera() = cases("const cases = [", "\n];").let { assertEquals(36, it.size); check(it, false) }
+    @Test fun camera() = cases("const cases = [", "\n];").let { assertEquals(48, it.size); check(it, false) }
     @Test fun spraak() = cases("const voice = [", "\n];").let { assertEquals(17, it.size); check(it, true) }
 
     @Test fun elkeStraatVindtZichzelf() {

@@ -35,13 +35,26 @@
     });
   }
 
+  // Afgekorte voornamen van straten zoals op enveloppen: "Burg. Heymansplein", "O.L.Vrouwenstraat"
+  const STARTS = [
+    ['BURGEMEESTER', ['BURG', 'BURGEM', 'BGM']],
+    ['PASTOOR', ['PAST']],
+    ['PATER', ['P']],
+    ['ONZELIEVEVROUW', ['ONZELIEVEVROUWEN', 'OLVROUW', 'OLVROUWEN', 'OLV']],
+  ];
+  function aliases(name) {
+    const key = compact(name);
+    const hit = STARTS.find(([long]) => key.startsWith(long) && (long.startsWith('ONZE') || normalize(name).startsWith(long + ' ')));
+    return hit ? hit[1].map((s) => s + key.slice(hit[0].length)) : [];
+  }
+
   function parseList(raw) {
     const streets = new Map();
     raw.split('\n').map((l) => l.trim()).filter(Boolean).forEach((line) => {
       const [r, name, ranges, note] = line.split('|');
       const round = /^\d+$/.test(r) ? 'Res-' + r : r;
       const key = compact(name);
-      if (!streets.has(key)) streets.set(key, { key, name, display: titleCase(name), entries: [] });
+      if (!streets.has(key)) streets.set(key, { key, name, display: titleCase(name), aliases: aliases(name), entries: [] });
       streets.get(key).entries.push({ round, ranges: parseRanges(ranges), rangeText: ranges || '', note: note || '' });
     });
     return streets;
@@ -104,10 +117,11 @@
   const SUFFIX = /(STEENWEG|STRAAT|LAAN|WEG|PLEIN|DREEF|PAD|STEEG|PARK|DIJK|WIJK|KAAI)$/;
   const stem = (key) => key.replace(SUFFIX, '');
 
-  function scoreCandidate(p, key, voice) {
-    let s = sim(p.cand, key);
+  function scoreCandidate(p, street, voice) {
+    const key = street.key, names = [key, ...street.aliases];
+    let s = Math.max(...names.map((n) => sim(p.cand, n)));
     // staart-match telt minder, zodat "VURTENSE SCHANSSTRAAT" niet twijfelt met "SCHANSSTRAAT"
-    for (const t of p.tails) if (t.length >= 4) s = Math.max(s, sim(t, key) - 0.12);
+    for (const t of p.tails) if (t.length >= 4) for (const n of names) s = Math.max(s, sim(t, n) - 0.12);
     if (voice) {
       const st = stem(key), cs = p.cand.replace(SUFFIX, '');
       if (st.length >= 3 && cs === st) s = Math.max(s, 0.95);                 // "LAAK" -> LAAKSTRAAT
@@ -207,7 +221,7 @@
         const p = parseLine(line);
         if (!p) continue;
         for (const st of list) {
-          const s = scoreCandidate(p, st.key, voice);
+          const s = scoreCandidate(p, st, voice);
           if (s >= MIN_SCORE - 0.1) scored.push({ street: st, score: s, number: p.number, line });
         }
       }

@@ -1,5 +1,5 @@
 // Service worker: app werkt na de eerste keer ook offline (camera-OCR; spraak heeft wel internet nodig).
-const VERSION = 'v10';
+const VERSION = 'v11';
 const CORE = `core-${VERSION}`;
 const BIG = 'ocr-v1'; // tekstherkenning + taalmodel: groot, verandert zelden
 const CORE_FILES = ['./', 'index.html', 'css/style.css?v=8', 'data/straten.js?v=8', 'js/match.js?v=8', 'js/preprocess.js?v=8', 'js/app.js?v=8', 'manifest.webmanifest', 'icons/icon-192.png?v=2'];

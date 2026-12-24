@@ -11,6 +11,7 @@ class Entry(val round: String, val ranges: List<Range>, val rangeText: String, v
 }
 class Street(val key: String, val name: String, val display: String, val entries: MutableList<Entry> = mutableListOf()) {
     val stem = key.replace(Matcher.SUFFIX, "")
+    val names = listOf(key) + Matcher.aliases(name)
 }
 class Resolved(val entry: Entry?, val options: List<Entry> = emptyList(), val reason: String = "")
 class Choice(val street: Street, val number: Int?, val entry: Entry?)
@@ -100,9 +101,9 @@ class Matcher(raw: String) {
 
     private fun score(p: Parsed, st: Street, voice: Boolean): Double {
         val key = st.key
-        var s = sim(p.cand, key)
+        var s = st.names.maxOf { sim(p.cand, it) }
         // extra tekst vóór de straat op dezelfde regel telt iets minder
-        for (t in p.tails) if (t.length >= 4) s = maxOf(s, sim(t, key) - 0.12)
+        for (t in p.tails) if (t.length >= 4) for (n in st.names) s = maxOf(s, sim(t, n) - 0.12)
         if (voice) {
             val cs = p.cand.replace(SUFFIX, "")
             if (st.stem.length >= 3 && cs == st.stem) s = maxOf(s, 0.95)
@@ -162,6 +163,21 @@ class Matcher(raw: String) {
 
         /** Haalt de lijst tussen de backticks uit data/straten.js. */
         fun fromJs(js: String) = Matcher(js.substring(js.indexOf('`') + 1, js.lastIndexOf('`')))
+
+        // afgekorte voornamen van straten zoals op enveloppen: "Burg. Heymansplein", "O.L.Vrouwenstraat"
+        private val STARTS = mapOf(
+            "BURGEMEESTER " to listOf("BURG", "BURGEM", "BGM"),
+            "PASTOOR " to listOf("PAST"),
+            "PATER " to listOf("P"),
+            "ONZE LIEVE VROUW" to listOf("ONZELIEVEVROUWEN", "OLVROUW", "OLVROUWEN", "OLV"),
+        )
+
+        /** Andere schrijfwijzen van een straat, zonder spaties. */
+        fun aliases(name: String): List<String> {
+            val n = normalize(name)
+            val (long, short) = STARTS.entries.firstOrNull { n.startsWith(it.key) } ?: return emptyList()
+            return short.map { it + n.removePrefix(long).replace(" ", "") }
+        }
 
         private fun parseList(raw: String): List<Street> {
             val map = LinkedHashMap<String, Street>()

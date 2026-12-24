@@ -42,6 +42,18 @@ const cases = [
   ['Heerbaan 1045\n3580 Beringen', 'doubt', null],          // gesplitst + onmogelijk nummer
   ['Laakstraat 4\n3550 Heusden-Zolder', 'doubt', null],      // echte andere gemeente
   ['Factuur nr 123456\nBetalen voor 12/12', 'none', null],
+  ['Zaak X\nO.L.Vrouwenstraat 8\nB-3580 BERINGEN\nBELGIUM\n47', 'sure', 'Res-016'],
+  ['O.L. Vrouwstraat 8\n3580 Beringen', 'sure', 'Res-016'],
+  ['0.L.Vrouwenstraat 8', 'sure', 'Res-016'],               // O gelezen als nul
+  ['O.L.V.-straat 8', 'sure', 'Res-016'],
+  ['OLV-str. 8', 'sure', 'Res-016'],
+  ['Wolfstraat 8', 'sure', 'Res-010'],
+  ['Burg. Heymansplein 3\n3580 Beringen', 'sure', 'Res-022'],
+  ['Burgem. Elensstraat 3', 'sure', 'Res-026'],
+  ['Past. Mevislaan 3', 'sure', 'Res-026'],
+  ['P. Bellinkxstraat 3', 'sure', 'Res-032'],
+  ['P. Carremansstr. 3', 'sure', 'Res-010'],
+  ['Dhr. P. Bellinkx\nLaakstraat 12', 'sure', 'Res-028'],
   ['Molenstraat 4', 'none-or-doubt', null],                 // bestaat niet
 ];
 // Spraak: [tekst, status, ronde]
